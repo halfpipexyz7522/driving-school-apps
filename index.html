@@ -1,0 +1,2172 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+    <meta name="theme-color" content="#000000" id="meta-theme-color">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="教習スケジュール">
+    <title>教習指導員 スケジュール・生徒管理 (Galaxy S26 Ultra PWA)</title>
+
+    <!-- Dynamic PWA Manifest & Apple Touch Icon injected via JS -->
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="./icon.svg">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        amoled: {
+                            bg: '#000000',
+                            card: '#121214',
+                            elevated: '#1c1c21',
+                            border: '#27272e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts & Lucide Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* Galaxy S26 Ultra (412x891 CSS viewport, 19.5:9) & One UI 9 Ergonomics */
+        :root {
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --hour-width: 92px; /* 切り替え可能: 標準 92px / ワイド 132px */
+        }
+
+        html, body {
+            overscroll-behavior-y: contain;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        /* 入力時のChrome/Samsung Internet自動ズーム完全防止 (16px以上) */
+        input, select, textarea {
+            font-size: 16px !important;
+        }
+
+        /* スムーズな慣性横スクロール（Sペン＆指スワイプ対応） */
+        .smooth-scroll-x {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+        }
+        .smooth-scroll-x::-webkit-scrollbar {
+            height: 4px;
+        }
+        .smooth-scroll-x::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+
+        /* 横軸タイムラインのグリッド線 */
+        .timeline-grid-light {
+            background-image: linear-gradient(to right, #e2e8f0 1px, transparent 1px),
+                              linear-gradient(to right, #f1f5f9 1px, transparent 1px);
+            background-size: var(--hour-width) 100%, calc(var(--hour-width) / 2) 100%;
+        }
+        .dark .timeline-grid-dark {
+            background-image: linear-gradient(to right, #27272e 1px, transparent 1px),
+                              linear-gradient(to right, #16161a 1px, transparent 1px);
+            background-size: var(--hour-width) 100%, calc(var(--hour-width) / 2) 100%;
+        }
+
+        /* One UI ボトムシートアニメーション */
+        .bottom-sheet-backdrop {
+            transition: opacity 0.22s ease;
+        }
+        .bottom-sheet-panel {
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+            padding-bottom: calc(16px + var(--safe-bottom));
+        }
+        .sheet-hidden .bottom-sheet-backdrop {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .sheet-hidden .bottom-sheet-panel {
+            transform: translateY(100%);
+        }
+
+        /* Sペン・親指操作向けの最小44px〜48pxタップターゲット確保 */
+        .touch-target {
+            min-height: 44px;
+            min-width: 44px;
+        }
+
+        /* 印刷レイアウト最適化 */
+        @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            body { background: #fff !important; color: #000 !important; }
+            .no-print { display: none !important; }
+            .smooth-scroll-x { overflow: visible !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-amoled-bg dark:text-slate-100 min-h-screen flex flex-col select-none">
+    <div id="runtime-diagnostic" hidden style="position:fixed;z-index:99999;top:8px;left:8px;right:8px;padding:12px;background:#7f1d1d;color:white;border-radius:12px;font:14px sans-serif;white-space:normal"></div>
+
+
+    <!-- トースト通知（画面上部セーフエリア下） -->
+    <div id="toast-container" class="fixed top-3 left-3 right-3 z-[70] flex flex-col items-center gap-2 pointer-events-none no-print" style="padding-top: var(--safe-top);"></div>
+
+    <!-- ========================================================= -->
+    <!-- One UI スタイル コンパクト＆視認性重視ヘッダー              -->
+    <!-- ========================================================= -->
+    <header class="sticky top-0 z-30 bg-white/95 dark:bg-amoled-bg/95 backdrop-blur-md border-b border-slate-200 dark:border-amoled-border no-print" style="padding-top: var(--safe-top);">
+        <div class="max-w-3xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm flex-shrink-0">
+                    <i data-lucide="car-front" class="w-5 h-5"></i>
+                </div>
+                <div class="truncate">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-[15px] font-extrabold tracking-tight truncate">教習スケジュール管理</h1>
+                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">S26 Ultra</span>
+                    </div>
+                    <p id="header-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">生徒50名・段階自動連動</p>
+                </div>
+            </div>
+
+            <!-- 右側クイックツールボタン（テーマ切替・アプリ化ガイド） -->
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+                <button onclick="openInstallGuideSheet()" id="btn-install-guide" class="touch-target px-2.5 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow-sm active:scale-95 transition" title="ホーム画面に追加してアプリ化">
+                    <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                    <span>アプリ化</span>
+                </button>
+                <button onclick="toggleTheme()" id="btn-theme-toggle" class="touch-target w-10 h-10 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border flex items-center justify-center text-slate-700 dark:text-amber-400 active:scale-95 transition" title="AMOLEDダーク / 車内高コントラスト切替">
+                    <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+                    <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- メインコンテンツ領域（ボトムナビ分余白確保）              -->
+    <!-- ========================================================= -->
+    <main class="flex-grow max-w-3xl w-full mx-auto px-3 pt-3 pb-28">
+
+        <!-- ===================================================== -->
+        <!-- ビュー1: 週間スケジュール（縦軸=日付・曜日 / 横軸=時間） -->
+        <!-- ===================================================== -->
+        <section id="view-week" class="app-view space-y-3">
+            <!-- 週ナビゲーション＆ズーム切替カード -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3 shadow-sm space-y-2.5 no-print">
+                <div class="flex items-center justify-between gap-1.5">
+                    <button onclick="changeWeek(-7)" class="touch-target px-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated hover:bg-slate-200 dark:hover:bg-zinc-800 text-xs font-bold flex items-center gap-1 active:scale-95 transition">
+                        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                        <span>前週</span>
+                    </button>
+
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="goToCurrentWeek()" class="touch-target px-3 rounded-2xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-xs font-extrabold active:scale-95 transition">
+                            今週
+                        </button>
+                        <label class="touch-target relative px-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border flex items-center gap-1.5 text-xs font-bold cursor-pointer active:scale-95 transition">
+                            <i data-lucide="calendar" class="w-3.5 h-3.5 text-emerald-500"></i>
+                            <span id="week-range-short">11/30〜12/6</span>
+                            <input type="date" id="week-jump-picker" onchange="jumpToDateWeek(this.value)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+                        </label>
+                    </div>
+
+                    <button onclick="changeWeek(7)" class="touch-target px-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated hover:bg-slate-200 dark:hover:bg-zinc-800 text-xs font-bold flex items-center gap-1 active:scale-95 transition">
+                        <span>次週</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- サブ操作バー（現在時刻へスクロール・横幅ズーム切替・週間合計） -->
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-amoled-border text-[11px]">
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="scrollToNowHour()" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold flex items-center gap-1 active:scale-95 transition">
+                            <i data-lucide="clock" class="w-3 h-3"></i>
+                            <span>現在時刻</span>
+                        </button>
+                        <button onclick="toggleTimelineZoom()" id="btn-zoom-toggle" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-amoled-elevated text-slate-700 dark:text-slate-300 font-bold flex items-center gap-1 active:scale-95 transition">
+                            <i data-lucide="maximize-2" class="w-3 h-3"></i>
+                            <span id="zoom-label">表示: 標準</span>
+                        </button>
+                    </div>
+                    <span id="week-summary-badge" class="font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-xl">
+                        0コマ (0.0h)
+                    </span>
+                </div>
+            </div>
+
+            <!-- 週間タイムテーブル本体（縦軸=日付・曜日 / 横軸=08:00〜21:00） -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border overflow-hidden shadow-sm">
+                <div id="timetable-scroll-container" class="smooth-scroll-x relative">
+                    <div id="timetable-canvas" style="width: 1260px;">
+                        <!-- 上部時間帯ヘッダー行 -->
+                        <div class="flex bg-slate-900 dark:bg-zinc-950 text-white border-b border-slate-200 dark:border-amoled-border">
+                            <div class="w-[64px] flex-shrink-0 py-2.5 px-1 text-center text-[11px] font-extrabold text-slate-300 bg-slate-950 dark:bg-black sticky left-0 z-30 border-r border-slate-800 flex items-center justify-center">
+                                日付
+                            </div>
+                            <div id="horizontal-time-header" class="flex relative">
+                                <!-- JSで08:00〜20:00ヘッダー生成 -->
+                            </div>
+                        </div>
+
+                        <!-- 7日分の行（月〜日） -->
+                        <div id="week-rows-container" class="divide-y divide-slate-200 dark:divide-amoled-border relative">
+                            <!-- JSで生成 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 種別カラー凡例＆クイック設定ショートカット -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] no-print">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <span class="flex items-center gap-1 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>技能1段</span>
+                    <span class="flex items-center gap-1 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>技能2段</span>
+                    <span class="flex items-center gap-1 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>学科</span>
+                    <span class="flex items-center gap-1 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>みきわめ</span>
+                    <span class="flex items-center gap-1 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>検定</span>
+                    <span class="flex items-center gap-1 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>高速</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button onclick="openPeriodSettingsSheet()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-amoled-elevated font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <i data-lucide="clock" class="w-3 h-3 text-emerald-500"></i>
+                        <span>時限設定</span>
+                    </button>
+                    <button onclick="openTopicSettingsSheet()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-amoled-elevated font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <i data-lucide="list-checks" class="w-3 h-3 text-emerald-500"></i>
+                        <span>教習内容設定</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================== -->
+        <!-- ビュー2: 教習生マスタ管理（50名対応・片手検索最適化）  -->
+        <!-- ===================================================== -->
+        <section id="view-students" class="app-view hidden space-y-3">
+            <!-- 検索＆追加ヘッダー -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3.5 space-y-3 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-extrabold">担当教習生一覧</h2>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">タップでカルテ・履歴確認＆すぐ予定登録</p>
+                    </div>
+                    <button onclick="openStudentFormSheet()" class="touch-target px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95 transition">
+                        <i data-lucide="user-plus" class="w-4 h-4"></i>
+                        <span>新規生徒</span>
+                    </button>
+                </div>
+
+                <!-- 検索バー -->
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5"></i>
+                    <input type="text" id="student-search-input" oninput="renderStudentCards()" placeholder="番号 (例: 26-001)・氏名・フリガナで検索" class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button onclick="document.getElementById('student-search-input').value=''; renderStudentCards();" class="absolute right-2.5 top-2.5 p-1 text-slate-400 hover:text-slate-600">
+                        <i data-lucide="x-circle" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- 段階フィルタピル（横スクロール） -->
+                <div id="student-stage-pills" class="smooth-scroll-x flex items-center gap-1.5 pb-1">
+                    <button onclick="setStudentStageFilter('ALL')" data-stage="ALL" class="stage-pill px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-600 text-white whitespace-nowrap">すべて (50)</button>
+                    <button onclick="setStudentStageFilter('第1段階')" data-stage="第1段階" class="stage-pill px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-amoled-elevated text-slate-700 dark:text-slate-300 whitespace-nowrap">第1段階</button>
+                    <button onclick="setStudentStageFilter('仮免前')" data-stage="仮免前" class="stage-pill px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-amoled-elevated text-slate-700 dark:text-slate-300 whitespace-nowrap">仮免前</button>
+                    <button onclick="setStudentStageFilter('第2段階')" data-stage="第2段階" class="stage-pill px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-amoled-elevated text-slate-700 dark:text-slate-300 whitespace-nowrap">第2段階</button>
+                    <button onclick="setStudentStageFilter('検定前')" data-stage="検定前" class="stage-pill px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-amoled-elevated text-slate-700 dark:text-slate-300 whitespace-nowrap">検定前・みきわめ</button>
+                    <button onclick="setStudentStageFilter('卒業済')" data-stage="卒業済" class="stage-pill px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-amoled-elevated text-slate-700 dark:text-slate-300 whitespace-nowrap">卒業済</button>
+                </div>
+            </div>
+
+            <!-- 生徒カードリスト（モバイル最適化・高密度カード） -->
+            <div id="student-cards-list" class="space-y-2">
+                <!-- JSで生成 -->
+            </div>
+        </section>
+
+        <!-- ===================================================== -->
+        <!-- ビュー3: 履歴・集計（実績サマリー＆CSV出力）            -->
+        <!-- ===================================================== -->
+        <section id="view-history" class="app-view hidden space-y-3">
+            <!-- 実績サマリーグリッド -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3.5">
+                    <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400">表示中の総コマ数</div>
+                    <div id="stat-total-count" class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">0コマ</div>
+                </div>
+                <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3.5">
+                    <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400">総指導時間</div>
+                    <div id="stat-total-hours" class="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1">0.0時間</div>
+                </div>
+                <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3.5">
+                    <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400">技能教習 (1段/2段)</div>
+                    <div id="stat-skill-count" class="text-xl font-extrabold text-teal-600 dark:text-teal-400 mt-1">0コマ</div>
+                </div>
+                <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3.5">
+                    <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400">みきわめ・検定</div>
+                    <div id="stat-exam-count" class="text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">0コマ</div>
+                </div>
+            </div>
+
+            <!-- 絞り込み＆CSV出力カード -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-3.5 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-extrabold">教習履歴一覧</h3>
+                    <button onclick="exportHistoryCSV()" class="px-3 py-1.5 rounded-xl bg-slate-800 dark:bg-amoled-elevated text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition">
+                        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-400"></i>
+                        <span>CSV保存</span>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500 mb-1">開始日</label>
+                        <input type="date" id="hist-filter-from" onchange="renderHistoryCards()" class="w-full px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500 mb-1">終了日</label>
+                        <input type="date" id="hist-filter-to" onchange="renderHistoryCards()" class="w-full px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border">
+                    </div>
+                </div>
+                <input type="text" id="hist-filter-keyword" oninput="renderHistoryCards()" placeholder="生徒名・番号・教習内容で絞り込み..." class="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border">
+            </div>
+
+            <!-- 履歴リスト -->
+            <div id="history-cards-list" class="space-y-2">
+                <!-- JSで生成 -->
+            </div>
+        </section>
+
+        <!-- ===================================================== -->
+        <!-- ビュー4: 設定・PWAアプリ化・バックアップ               -->
+        <!-- ===================================================== -->
+        <section id="view-settings" class="app-view hidden space-y-3">
+            <!-- Galaxy S26 Ultra PWAインストール案内カード -->
+            <div class="bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-3xl p-4 shadow-md space-y-2.5">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="smartphone" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-extrabold">Galaxy S26 Ultra ホーム画面アプリ化</h3>
+                        <p class="text-[11px] text-emerald-100">アドレスバーを消してネイティブアプリのように全画面起動</p>
+                    </div>
+                </div>
+                <p class="text-xs text-emerald-50 leading-relaxed">
+                    Chrome または Samsung Internet のメニューから<strong>「ホーム画面に追加」</strong>または<strong>「アプリをインストール」</strong>をタップすると、ホーム画面に専用アイコンが追加されます。
+                </p>
+                <div class="flex gap-2 pt-1">
+                    <button id="btn-pwa-native-install" onclick="triggerNativePWAInstall()" class="hidden flex-1 py-2.5 px-3 rounded-2xl bg-white text-emerald-800 text-xs font-extrabold shadow-sm active:scale-95 transition">
+                        ワンタップでインストール
+                    </button>
+                    <button onclick="openInstallGuideSheet()" class="flex-1 py-2.5 px-3 rounded-2xl bg-black/25 hover:bg-black/35 text-white text-xs font-bold transition">
+                        詳しい手順を見る
+                    </button>
+                </div>
+            </div>
+
+            <!-- カスタマイズ設定（時限時刻＆教習内容テンプレート） -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border divide-y divide-slate-100 dark:divide-amoled-border overflow-hidden">
+                <button onclick="openPeriodSettingsSheet()" class="w-full p-4 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-amoled-elevated transition">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                            <i data-lucide="clock" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="text-sm font-extrabold">ワンクリック時刻セット（時限）編集</div>
+                            <div class="text-xs text-slate-500 dark:text-slate-400">1限〜10限の開始・終了時刻や枠数を自由に変更</div>
+                        </div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400"></i>
+                </button>
+
+                <button onclick="openTopicSettingsSheet()" class="w-full p-4 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-amoled-elevated transition">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                            <i data-lucide="list-checks" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <div class="text-sm font-extrabold">教習内容クイック入力＆段階連動設定</div>
+                            <div class="text-xs text-slate-500 dark:text-slate-400">項目名と連動する生徒段階（第1段階〜卒業済）を編集</div>
+                        </div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400"></i>
+                </button>
+            </div>
+
+            <!-- データバックアップ・復元 -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-4 space-y-3">
+                <div>
+                    <h3 class="text-sm font-extrabold">データバックアップ・復元 (JSON)</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">端末の内部ストレージに自動保存されています。機種変更や万一の備えにJSONファイル出力が可能です。</p>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button onclick="exportBackupJSON()" class="touch-target py-2.5 px-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>JSON保存</span>
+                    </button>
+                    <label class="touch-target py-2.5 px-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition">
+                        <i data-lucide="upload" class="w-4 h-4 text-sky-500"></i>
+                        <span>JSON復元</span>
+                        <input type="file" accept=".json" onchange="importBackupJSON(event)" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <!-- サンプル再生成・初期化 -->
+            <div class="bg-white dark:bg-amoled-card rounded-3xl border border-slate-200 dark:border-amoled-border p-4 space-y-2.5">
+                <h3 class="text-sm font-extrabold">データ初期化</h3>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button onclick="openConfirmSheet('50名サンプル再生成', '現在のデータを上書きし、50名分の教習生と今週の予定を再生成しますか？', resetToSample50)" class="touch-target py-2.5 px-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated text-xs font-bold">
+                        サンプル50名再投入
+                    </button>
+                    <button onclick="openConfirmSheet('全データ削除', '登録された全予定と生徒マスタを削除します。よろしいですか？', clearAllData)" class="touch-target py-2.5 px-3 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-bold">
+                        すべて空にする
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- フローティングアクションボタン (親指・Sペン届く右下配置)   -->
+    <!-- ========================================================= -->
+    <button onclick="openLessonSheet()" id="fab-add-lesson" class="fixed right-4 z-30 h-14 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white font-extrabold text-sm shadow-lg shadow-emerald-950/30 flex items-center gap-2 active:scale-95 transition no-print" style="bottom: calc(76px + var(--safe-bottom));">
+        <i data-lucide="plus" class="w-5 h-5 stroke-[2.5]"></i>
+        <span>予定登録</span>
+    </button>
+
+    <!-- ========================================================= -->
+    <!-- One UI ボトムナビゲーションバー（親指操作ゾーン最適化）    -->
+    <!-- ========================================================= -->
+    <nav class="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-amoled-card/95 backdrop-blur-md border-t border-slate-200 dark:border-amoled-border no-print" style="padding-bottom: var(--safe-bottom);">
+        <div class="max-w-3xl mx-auto grid grid-cols-4 h-16">
+            <button onclick="switchTab('week')" id="nav-btn-week" class="nav-btn flex flex-col items-center justify-center gap-1 text-emerald-600 dark:text-emerald-400 font-extrabold transition">
+                <i data-lucide="calendar-days" class="w-5 h-5"></i>
+                <span class="text-[11px]">週間予定</span>
+            </button>
+            <button onclick="switchTab('students')" id="nav-btn-students" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 dark:text-slate-400 font-medium transition relative">
+                <i data-lucide="users" class="w-5 h-5"></i>
+                <span class="text-[11px]">教習生</span>
+                <span id="nav-student-badge" class="absolute top-2 right-1/4 bg-slate-200 dark:bg-zinc-800 text-[9px] font-bold px-1.5 rounded-full">50</span>
+            </button>
+            <button onclick="switchTab('history')" id="nav-btn-history" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 dark:text-slate-400 font-medium transition">
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                <span class="text-[11px]">履歴・集計</span>
+            </button>
+            <button onclick="switchTab('settings')" id="nav-btn-settings" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 dark:text-slate-400 font-medium transition">
+                <i data-lucide="settings" class="w-5 h-5"></i>
+                <span class="text-[11px]">設定・アプリ</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート1: 教習予定 登録・編集                        -->
+    <!-- ========================================================= -->
+    <div id="lesson-sheet" class="fixed inset-0 z-50 sheet-hidden">
+        <div onclick="closeLessonSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/70 backdrop-blur-xs"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border shadow-2xl max-h-[92vh] flex flex-col">
+            <!-- ドラッグハンドル＆ヘッダー -->
+            <div class="pt-2.5 pb-2 px-5 border-b border-slate-100 dark:border-amoled-border flex-shrink-0">
+                <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto mb-2.5"></div>
+                <div class="flex items-center justify-between">
+                    <h3 id="lesson-sheet-title" class="text-base font-extrabold">教習予定の登録</h3>
+                    <button onclick="closeLessonSheet()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-amoled-elevated flex items-center justify-center">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <form id="lesson-form" onsubmit="saveLesson(event)" class="p-4 space-y-4 overflow-y-auto flex-grow">
+                <input type="hidden" id="lesson-id">
+
+                <!-- ダブルブッキング警告 -->
+                <div id="conflict-warning" class="hidden p-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-xs space-y-1">
+                    <div class="font-extrabold flex items-center gap-1.5">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-500"></i>
+                        <span>時間帯が重複しています</span>
+                    </div>
+                    <p id="conflict-warning-text"></p>
+                </div>
+
+                <!-- 教習日 & 種別 -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">教習日</label>
+                        <input type="date" id="lesson-date" required onchange="checkTimeConflict()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">教習種別</label>
+                        <select id="lesson-type" required onchange="onLessonTypeChanged()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border font-bold">
+                            <option value="技能（第1段階）">技能（第1段階）</option>
+                            <option value="技能（第2段階）">技能（第2段階）</option>
+                            <option value="学科">学科</option>
+                            <option value="みきわめ">みきわめ</option>
+                            <option value="修了検定">修了検定</option>
+                            <option value="卒業検定">卒業検定</option>
+                            <option value="高速教習">高速教習</option>
+                            <option value="その他">その他</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- ワンクリック時刻セット（横スクロール＆編集ボタン） -->
+                <div class="bg-slate-50 dark:bg-amoled-elevated/60 p-3 rounded-2xl border border-slate-200 dark:border-amoled-border space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">ワンクリック時刻セット</span>
+                        <button type="button" onclick="openPeriodSettingsSheet()" class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                            <i data-lucide="sliders-horizontal" class="w-3 h-3"></i>
+                            <span>時刻を編集</span>
+                        </button>
+                    </div>
+                    <div id="lesson-period-presets" class="smooth-scroll-x flex gap-1.5 pb-1">
+                        <!-- JSで動的生成 -->
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5 pt-1">
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">開始時刻</label>
+                            <input type="time" id="lesson-start" required onchange="checkTimeConflict()" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-extrabold">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">終了時刻</label>
+                            <input type="time" id="lesson-end" required onchange="checkTimeConflict()" class="w-full px-3 py-2 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-extrabold">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 教習生選択＆段階連動 -->
+                <div class="bg-emerald-500/10 dark:bg-emerald-950/30 p-3.5 rounded-2xl border border-emerald-500/30 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">担当教習生（50名マスタ検索）</span>
+                    </div>
+
+                    <input type="text" id="modal-student-filter" oninput="filterModalStudentSelect()" placeholder="番号 (26-001) や名前で絞り込み..." class="w-full px-3 py-2 rounded-xl bg-white dark:bg-amoled-card border border-emerald-500/30">
+
+                    <select id="lesson-student-select" onchange="onSelectStudentFromMaster()" class="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-amoled-card border border-emerald-500/30 font-bold">
+                        <option value="">-- 教習生を選択してください --</option>
+                    </select>
+
+                    <!-- 生徒カルテメモ表示 -->
+                    <div id="selected-student-memo-preview" class="hidden p-2.5 rounded-xl bg-white/80 dark:bg-amoled-card text-xs text-slate-700 dark:text-slate-300 border border-emerald-500/20">
+                        <span class="font-extrabold text-emerald-600 dark:text-emerald-400">指導メモ: </span>
+                        <span id="selected-student-memo-text"></span>
+                    </div>
+
+                    <div class="grid grid-cols-5 gap-2">
+                        <div class="col-span-2">
+                            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">教習生番号</label>
+                            <input type="text" id="lesson-student-number" placeholder="26-001" class="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-mono font-bold">
+                        </div>
+                        <div class="col-span-3">
+                            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">教習生氏名</label>
+                            <input type="text" id="lesson-student-name" required placeholder="佐藤 健太" class="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-bold">
+                        </div>
+                    </div>
+
+                    <!-- 教習生マスタ段階への自動連動コントロール -->
+                    <div class="p-2.5 rounded-xl bg-white dark:bg-amoled-card border border-emerald-500/30 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">反映する生徒段階:</span>
+                            <select id="lesson-target-stage" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-extrabold border border-emerald-500/30">
+                                <option value="第1段階">第1段階</option>
+                                <option value="仮免前">仮免前</option>
+                                <option value="第2段階">第2段階</option>
+                                <option value="検定前">検定前</option>
+                                <option value="卒業済">卒業済</option>
+                                <option value="ペーパードライバー">ペーパードライバー</option>
+                            </select>
+                        </div>
+                        <label class="flex items-center gap-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 cursor-pointer">
+                            <input type="checkbox" id="sync-student-stage-checkbox" checked class="w-4 h-4 rounded accent-emerald-600">
+                            <span>保存時に教習生マスタの段階も自動更新する</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 教習内容＆クイック入力チップ（編集可能） -->
+                <div class="bg-slate-50 dark:bg-amoled-elevated/60 p-3 rounded-2xl border border-slate-200 dark:border-amoled-border space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-extrabold">教習内容・項目</label>
+                        <button type="button" onclick="openTopicSettingsSheet()" class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                            <i data-lucide="edit-3" class="w-3 h-3"></i>
+                            <span>項目を編集</span>
+                        </button>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <input type="text" id="lesson-topic" required placeholder="S字・クランク、路上自主経路など" class="flex-grow px-3 py-2 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-bold">
+                        <button type="button" onclick="document.getElementById('lesson-topic').value=''" class="px-2.5 rounded-xl bg-slate-200 dark:bg-zinc-800 text-xs font-bold">クリア</button>
+                    </div>
+                    <div id="lesson-topic-chips" class="flex flex-wrap gap-1.5 pt-1">
+                        <!-- JSで動的生成 -->
+                    </div>
+                </div>
+
+                <!-- 指導メモ -->
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">指導メモ・次回への申し送り</label>
+                    <textarea id="lesson-notes" rows="2" placeholder="次回への課題や確認事項を記録..." class="w-full px-3 py-2 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border"></textarea>
+                </div>
+
+                <!-- 保存・削除ボタン -->
+                <div class="flex items-center gap-2 pt-2">
+                    <button type="button" id="btn-delete-lesson" onclick="deleteCurrentLesson()" class="hidden touch-target px-4 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 font-extrabold text-xs">
+                        削除
+                    </button>
+                    <button type="submit" class="touch-target flex-grow py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-md active:scale-98 transition">
+                        この内容で保存する
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート2: 生徒カルテ詳細＆履歴表示                   -->
+    <!-- ========================================================= -->
+    <div id="student-detail-sheet" class="fixed inset-0 z-50 sheet-hidden">
+        <div onclick="closeStudentDetailSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/70 backdrop-blur-xs"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border shadow-2xl max-h-[90vh] flex flex-col">
+            <div class="pt-2.5 pb-2 px-5 border-b border-slate-100 dark:border-amoled-border">
+                <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto mb-2.5"></div>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span id="detail-student-number" class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">26-001</span>
+                        <h3 id="detail-student-name" class="text-lg font-extrabold">佐藤 健太</h3>
+                    </div>
+                    <button onclick="closeStudentDetailSheet()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-amoled-elevated flex items-center justify-center">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-4 space-y-4 overflow-y-auto flex-grow">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span id="detail-student-license" class="px-3 py-1 rounded-xl bg-slate-100 dark:bg-amoled-elevated text-xs font-extrabold">普通AT</span>
+                    <span id="detail-student-stage" class="px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold">第1段階</span>
+                </div>
+
+                <div class="p-3 rounded-2xl bg-slate-50 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border">
+                    <div class="text-[11px] font-bold text-slate-500 mb-1">指導メモ・引き継ぎ事項</div>
+                    <p id="detail-student-memo" class="text-xs leading-relaxed"></p>
+                </div>
+
+                <!-- クイックアクション -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-detail-book-lesson" class="touch-target py-2.5 px-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
+                        <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                        <span>この生徒の予定を入れる</span>
+                    </button>
+                    <button id="btn-detail-edit-student" class="touch-target py-2.5 px-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated text-xs font-extrabold flex items-center justify-center gap-1.5">
+                        <i data-lucide="user-pen" class="w-4 h-4"></i>
+                        <span>生徒情報を編集</span>
+                    </button>
+                </div>
+
+                <div>
+                    <h4 class="text-xs font-extrabold text-slate-500 mb-2">これまでの教習履歴</h4>
+                    <div id="detail-student-history-list" class="space-y-2">
+                        <!-- JSで生成 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート3: 教習生 新規登録・編集                      -->
+    <!-- ========================================================= -->
+    <div id="student-form-sheet" class="fixed inset-0 z-50 sheet-hidden">
+        <div onclick="closeStudentFormSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/70 backdrop-blur-xs"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border shadow-2xl max-h-[90vh] flex flex-col">
+            <div class="pt-2.5 pb-2 px-5 border-b border-slate-100 dark:border-amoled-border">
+                <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto mb-2.5"></div>
+                <div class="flex items-center justify-between">
+                    <h3 id="student-form-title" class="text-base font-extrabold">新規教習生の登録</h3>
+                    <button onclick="closeStudentFormSheet()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-amoled-elevated flex items-center justify-center">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <form id="student-form" onsubmit="saveStudent(event)" class="p-4 space-y-3.5 overflow-y-auto flex-grow">
+                <input type="hidden" id="student-id">
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">教習生番号</label>
+                        <input type="text" id="student-number" required placeholder="26-051" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border font-mono font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">取得車種</label>
+                        <select id="student-license" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border font-bold">
+                            <option value="普通AT">普通AT</option>
+                            <option value="普通MT">普通MT</option>
+                            <option value="準中型">準中型</option>
+                            <option value="中型">中型</option>
+                            <option value="大型">大型</option>
+                            <option value="普通二輪">普通二輪</option>
+                            <option value="大型二輪">大型二輪</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">氏名</label>
+                        <input type="text" id="student-name" required placeholder="山田 太郎" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">フリガナ</label>
+                        <input type="text" id="student-kana" placeholder="ヤマダ タロウ" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-500 mb-1">現在の段階</label>
+                    <select id="student-stage" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border font-bold">
+                        <option value="第1段階">第1段階</option>
+                        <option value="仮免前">仮免前</option>
+                        <option value="第2段階">第2段階</option>
+                        <option value="検定前">検定前</option>
+                        <option value="卒業済">卒業済</option>
+                        <option value="ペーパードライバー">ペーパードライバー</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-500 mb-1">指導メモ・特徴</label>
+                    <textarea id="student-memo" rows="3" placeholder="車両感覚や注意すべきクセなどを記録..." class="w-full px-3 py-2 rounded-2xl bg-slate-100 dark:bg-amoled-elevated border border-slate-200 dark:border-amoled-border"></textarea>
+                </div>
+
+                <div class="flex items-center gap-2 pt-2">
+                    <button type="button" id="btn-delete-student" onclick="deleteCurrentStudent()" class="hidden touch-target px-4 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 font-extrabold text-xs">
+                        削除
+                    </button>
+                    <button type="submit" class="touch-target flex-grow py-3 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm shadow-md">
+                        生徒情報を保存
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート4: ワンクリック時刻セット（時限）編集          -->
+    <!-- ========================================================= -->
+    <div id="period-settings-sheet" class="fixed inset-0 z-[60] sheet-hidden">
+        <div onclick="closePeriodSettingsSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/75"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border shadow-2xl max-h-[88vh] flex flex-col">
+            <div class="pt-2.5 pb-2 px-5 border-b border-slate-100 dark:border-amoled-border">
+                <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto mb-2.5"></div>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-base font-extrabold">時限時刻セットの編集</h3>
+                    <button onclick="closePeriodSettingsSheet()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-amoled-elevated flex items-center justify-center">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-4 space-y-3 overflow-y-auto flex-grow">
+                <div id="period-settings-list" class="space-y-2">
+                    <!-- JSで生成 -->
+                </div>
+                <div class="flex items-center justify-between pt-2">
+                    <button type="button" onclick="addPeriodPresetRow()" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-xs font-extrabold flex items-center gap-1">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        <span>時限枠を追加</span>
+                    </button>
+                    <button type="button" onclick="resetDefaultPeriods()" class="text-xs text-slate-500 underline">初期1〜10限に戻す</button>
+                </div>
+            </div>
+
+            <div class="p-4 border-t border-slate-100 dark:border-amoled-border">
+                <button onclick="savePeriodSettings()" class="touch-target w-full py-3 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm">
+                    時限設定を保存する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート5: 教習内容クイック入力テンプレート編集       -->
+    <!-- ========================================================= -->
+    <div id="topic-settings-sheet" class="fixed inset-0 z-[60] sheet-hidden">
+        <div onclick="closeTopicSettingsSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/75"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border shadow-2xl max-h-[88vh] flex flex-col">
+            <div class="pt-2.5 pb-2 px-5 border-b border-slate-100 dark:border-amoled-border">
+                <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto mb-2.5"></div>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-base font-extrabold">教習内容クイック入力の編集</h3>
+                    <button onclick="closeTopicSettingsSheet()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-amoled-elevated flex items-center justify-center">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-4 space-y-3 overflow-y-auto flex-grow">
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">項目名と、タップ時に自動提案・連動する「種別」「生徒段階」を設定できます。</p>
+                <div id="topic-settings-list" class="space-y-2.5">
+                    <!-- JSで生成 -->
+                </div>
+                <div class="flex items-center justify-between pt-2">
+                    <button type="button" onclick="addTopicTemplateRow()" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-xs font-extrabold flex items-center gap-1">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        <span>項目を追加</span>
+                    </button>
+                    <button type="button" onclick="resetDefaultTopics()" class="text-xs text-slate-500 underline">初期項目に戻す</button>
+                </div>
+            </div>
+
+            <div class="p-4 border-t border-slate-100 dark:border-amoled-border">
+                <button onclick="saveTopicSettings()" class="touch-target w-full py-3 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm">
+                    教習内容テンプレートを保存
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート6: Galaxy S26 Ultra PWAアプリ化ガイド          -->
+    <!-- ========================================================= -->
+    <div id="install-guide-sheet" class="fixed inset-0 z-[60] sheet-hidden">
+        <div onclick="closeInstallGuideSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/75"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border shadow-2xl">
+            <div class="pt-2.5 pb-2 px-5 border-b border-slate-100 dark:border-amoled-border">
+                <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto mb-2.5"></div>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-base font-extrabold">Galaxy S26 Ultra アプリ化手順</h3>
+                    <button onclick="closeInstallGuideSheet()" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-amoled-elevated flex items-center justify-center">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-5 space-y-4 text-xs leading-relaxed">
+                <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated space-y-1.5">
+                    <div class="font-extrabold text-sm text-emerald-600 dark:text-emerald-400">方法A: Samsung Internet（標準ブラウザ）の場合</div>
+                    <ol class="list-decimal list-inside space-y-1 text-slate-700 dark:text-slate-300">
+                        <li>画面右下の <strong>「≡（メニュー）」</strong> をタップ</li>
+                        <li><strong>「ページを追加」</strong> → <strong>「ホーム画面」</strong> をタップ</li>
+                        <li>「追加」を押すとホーム画面にアイコンが作成され、フルスクリーンアプリとして起動できます</li>
+                    </ol>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-amoled-elevated space-y-1.5">
+                    <div class="font-extrabold text-sm text-sky-600 dark:text-sky-400">方法B: Google Chrome の場合</div>
+                    <ol class="list-decimal list-inside space-y-1 text-slate-700 dark:text-slate-300">
+                        <li>画面右上の <strong>「⋮（メニュー）」</strong> をタップ</li>
+                        <li><strong>「ホーム画面に追加」</strong>（または「アプリをインストール」）をタップ</li>
+                        <li>「インストール」を選択すると独立したアプリとして動作します</li>
+                    </ol>
+                </div>
+
+                <button onclick="closeInstallGuideSheet()" class="touch-target w-full py-3 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm">
+                    閉じる
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ボトムシート7: 汎用確認ダイアログ（alert/confirm代替）    -->
+    <!-- ========================================================= -->
+    <div id="confirm-sheet" class="fixed inset-0 z-[70] sheet-hidden">
+        <div onclick="closeConfirmSheet()" class="bottom-sheet-backdrop fixed inset-0 bg-black/75"></div>
+        <div class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white dark:bg-amoled-card rounded-t-[28px] border-t border-slate-200 dark:border-amoled-border p-5 space-y-4 shadow-2xl">
+            <div class="w-10 h-1 bg-slate-300 dark:bg-zinc-700 rounded-full mx-auto"></div>
+            <h3 id="confirm-sheet-title" class="text-base font-extrabold text-rose-600 dark:text-rose-400">確認</h3>
+            <p id="confirm-sheet-message" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button onclick="closeConfirmSheet()" class="touch-target py-3 rounded-2xl bg-slate-100 dark:bg-amoled-elevated font-bold text-xs">キャンセル</button>
+                <button id="confirm-sheet-ok" class="touch-target py-3 rounded-2xl bg-rose-600 text-white font-extrabold text-xs">実行する</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- JavaScript ロジック & PWA動的生成                         -->
+    <!-- ========================================================= -->
+    <script>
+        // =====================================================
+        // 0. PWA Manifest & Service Worker 動的生成（単一HTML完結）
+        // =====================================================
+        let deferredInstallPrompt = null;
+
+        function setupPWA() {
+            if ('serviceWorker' in navigator && location.protocol === 'https:') {
+                navigator.serviceWorker.register('./sw.js', { scope: './' })
+                    .catch(err => console.warn('Service Worker registration failed', err));
+            }
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault(); deferredInstallPrompt = e;
+                const btn = document.getElementById('btn-pwa-native-install');
+                if (btn) btn.classList.remove('hidden');
+            });
+            window.addEventListener('appinstalled', () => { deferredInstallPrompt = null; });
+        }
+
+        async function triggerNativePWAInstall() {
+            if (!deferredInstallPrompt) {
+                openInstallGuideSheet();
+                return;
+            }
+            deferredInstallPrompt.prompt();
+            const { outcome } = await deferredInstallPrompt.userChoice;
+            if (outcome === 'accepted') {
+                showToast('ホーム画面へのインストールを開始しました');
+            }
+            deferredInstallPrompt = null;
+        }
+
+        // =====================================================
+        // 1. 状態・ストレージ管理
+        // =====================================================
+        const STORAGE_KEY = 'driving_instructor_s26ultra_v1';
+        const THEME_KEY = 'driving_instructor_s26ultra_theme';
+
+        const DEFAULT_PERIODS = [
+            { id: 'p1', label: '1限', start: '08:40', end: '09:30' },
+            { id: 'p2', label: '2限', start: '09:40', end: '10:30' },
+            { id: 'p3', label: '3限', start: '10:40', end: '11:30' },
+            { id: 'p4', label: '4限', start: '11:40', end: '12:30' },
+            { id: 'p5', label: '5限', start: '13:30', end: '14:20' },
+            { id: 'p6', label: '6限', start: '14:30', end: '15:20' },
+            { id: 'p7', label: '7限', start: '15:30', end: '16:20' },
+            { id: 'p8', label: '8限', start: '16:30', end: '17:20' },
+            { id: 'p9', label: '9限', start: '17:30', end: '18:20' },
+            { id: 'p10', label: '10限', start: '18:30', end: '19:20' }
+        ];
+
+        const DEFAULT_TOPICS = [
+            { id: 't1', label: '場内基本操作', lessonType: '技能（第1段階）', stage: '第1段階' },
+            { id: 't2', label: 'S字・クランク', lessonType: '技能（第1段階）', stage: '第1段階' },
+            { id: 't3', label: '坂道発進・狭路', lessonType: '技能（第1段階）', stage: '第1段階' },
+            { id: 't4', label: '第1段階みきわめ', lessonType: 'みきわめ', stage: '仮免前' },
+            { id: 't5', label: '修了検定（仮免）', lessonType: '修了検定', stage: '仮免前' },
+            { id: 't6', label: '路上基本走行', lessonType: '技能（第2段階）', stage: '第2段階' },
+            { id: 't7', label: '自主経路設定', lessonType: '技能（第2段階）', stage: '第2段階' },
+            { id: 't8', label: '縦列・方向変換', lessonType: '技能（第2段階）', stage: '第2段階' },
+            { id: 't9', label: '高速教習', lessonType: '高速教習', stage: '第2段階' },
+            { id: 't10', label: '第2段階みきわめ', lessonType: 'みきわめ', stage: '検定前' },
+            { id: 't11', label: '卒業検定対策', lessonType: '卒業検定', stage: '検定前' },
+            { id: 't12', label: '卒業検定合格', lessonType: '卒業検定', stage: '卒業済' }
+        ];
+
+        let currentWeekStart = getMonday(new Date());
+        let isWideZoom = false;
+        let currentStageFilter = 'ALL';
+
+        let appData = {
+            students: [],
+            lessons: [],
+            periods: JSON.parse(JSON.stringify(DEFAULT_PERIODS)),
+            topicTemplates: JSON.parse(JSON.stringify(DEFAULT_TOPICS))
+        };
+
+        function getMonday(date) {
+            const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            return new Date(d.setDate(diff));
+        }
+
+        function loadData() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    appData.students = parsed.students || [];
+                    appData.lessons = parsed.lessons || [];
+                    appData.periods = parsed.periods?.length ? parsed.periods : JSON.parse(JSON.stringify(DEFAULT_PERIODS));
+                    appData.topicTemplates = parsed.topicTemplates?.length ? parsed.topicTemplates : JSON.parse(JSON.stringify(DEFAULT_TOPICS));
+                } else {
+                    generateSample50Data();
+                    saveData();
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function saveData() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+            updateCounters();
+        }
+
+        function generateSample50Data() {
+            const lastNames = [
+                ['佐藤', 'サトウ'], ['鈴木', 'スズキ'], ['高橋', 'タカハシ'], ['田中', 'タナカ'], ['伊藤', 'イトウ'],
+                ['渡辺', 'ワタナベ'], ['山本', 'ヤマモト'], ['中村', 'ナカムラ'], ['小林', 'コバヤシ'], ['加藤', 'カトウ'],
+                ['吉田', 'ヨシダ'], ['山田', 'ヤマダ'], ['佐々木', 'ササキ'], ['山口', 'ヤマグチ'], ['松本', 'マツモト'],
+                ['井上', 'イノウエ'], ['木村', 'キムラ'], ['林', 'ハヤシ'], ['斎藤', 'サイトウ'], ['清水', 'シミズ'],
+                ['山崎', 'ヤマザキ'], ['森', 'モリ'], ['池田', 'イケダ'], ['橋本', 'ハシモト'], ['阿部', 'アベ']
+            ];
+            const firstNames = [
+                ['健太', 'ケンタ'], ['美咲', 'ミサキ'], ['翔太', 'ショウタ'], ['結衣', 'ユイ'], ['大輔', 'ダイスケ'],
+                ['さくら', 'サクラ'], ['拓海', 'タクミ'], ['陽菜', 'ヒナ'], ['蓮', 'レン'], ['葵', 'アオイ'],
+                ['悠真', 'ユウマ'], ['凛', 'リン'], ['颯太', 'ソウタ'], ['花音', 'カノン'], ['陸', 'リク'],
+                ['美優', 'ミユ'], ['大和', 'ヤマト'], ['七海', 'ナナミ'], ['海斗', 'カイト'], ['彩乃', 'アヤノ']
+            ];
+            const licenses = ['普通AT', '普通AT', '普通AT', '普通MT', '普通MT', '準中型', '中型', '普通二輪', '大型二輪'];
+            const stages = ['第1段階', '仮免前', '第2段階', '第2段階', '検定前', '卒業済'];
+            const memos = [
+                'S字・クランクの車両感覚を重点指導中。',
+                '半クラッチ操作安定。坂道発進の反復練習予定。',
+                '車線変更時の後方目視確認の声かけが必要。',
+                '縦列駐車・方向変換の基準点を再確認中。',
+                '見通しの悪い交差点での徐行・安全確認を徹底。',
+                '卒業検定受験予定。自主経路の最終チェック。'
+            ];
+
+            const students = [];
+            for (let i = 1; i <= 50; i++) {
+                const ln = lastNames[(i - 1) % lastNames.length];
+                const fn = firstNames[(i * 3) % firstNames.length];
+                students.push({
+                    id: `st-${i}`,
+                    number: `26-${String(i).padStart(3, '0')}`,
+                    name: `${ln[0]} ${fn[0]}`,
+                    kana: `${ln[1]} ${fn[1]}`,
+                    license: licenses[i % licenses.length],
+                    stage: stages[i % stages.length],
+                    memo: memos[i % memos.length]
+                });
+            }
+            appData.students = students;
+
+            const mon = getMonday(new Date());
+            const dayStr = (offset) => {
+                const d = new Date(mon);
+                d.setDate(d.getDate() + offset);
+                return formatDateISO(d);
+            };
+
+            appData.lessons = [
+                { id: 'ls-1', date: dayStr(0), startTime: '08:40', endTime: '09:30', type: '技能（第1段階）', studentId: 'st-1', studentNumber: '26-001', studentName: students[0].name, topic: '坂道発進・狭路', notes: '3号車使用。エンストなし。' },
+                { id: 'ls-2', date: dayStr(0), startTime: '09:40', endTime: '10:30', type: '技能（第2段階）', studentId: 'st-3', studentNumber: '26-003', studentName: students[2].name, topic: '路上基本走行', notes: '合図のタイミング確認' },
+                { id: 'ls-3', date: dayStr(0), startTime: '13:30', endTime: '14:20', type: 'みきわめ', studentId: 'st-5', studentNumber: '26-005', studentName: students[4].name, topic: '第2段階みきわめ', notes: '方向変換・縦列良好' },
+                { id: 'ls-4', date: dayStr(1), startTime: '09:40', endTime: '11:30', type: '高速教習', studentId: 'st-4', studentNumber: '26-004', studentName: students[3].name, topic: '高速教習（2コマ連続）', notes: 'ETC確認・本線合流' },
+                { id: 'ls-5', date: dayStr(1), startTime: '14:30', endTime: '15:20', type: '学科', studentId: '', studentNumber: '', studentName: '第2段階 合同学科', topic: '危険予測ディスカッション', notes: '第2教室' },
+                { id: 'ls-6', date: dayStr(2), startTime: '08:40', endTime: '11:30', type: '卒業検定', studentId: 'st-5', studentNumber: '26-005', studentName: students[4].name, topic: '卒業検定対策', notes: '検定コース1番' },
+                { id: 'ls-7', date: dayStr(2), startTime: '15:30', endTime: '16:20', type: '技能（第1段階）', studentId: 'st-7', studentNumber: '26-007', studentName: students[6].name, topic: 'S字・クランク', notes: 'クランク通過良好' },
+                { id: 'ls-8', date: dayStr(3), startTime: '10:40', endTime: '11:30', type: '技能（第2段階）', studentId: 'st-9', studentNumber: '26-009', studentName: students[8].name, topic: '自主経路設定', notes: '地図判読と駐停車禁止確認' },
+                { id: 'ls-9', date: dayStr(4), startTime: '13:30', endTime: '14:20', type: '技能（第2段階）', studentId: 'st-10', studentNumber: '26-010', studentName: students[9].name, topic: '縦列・方向変換', notes: '後輪の軌跡意識' },
+                { id: 'ls-10', date: dayStr(5), startTime: '09:40', endTime: '10:30', type: '修了検定', studentId: 'st-2', studentNumber: '26-002', studentName: students[1].name, topic: '修了検定（仮免）', notes: '場内コースB' }
+            ];
+        }
+
+        // =====================================================
+        // 2. テーマ切替（AMOLED True Black / 車内Daylightモード）
+        // =====================================================
+        function initTheme() {
+            const saved = localStorage.getItem(THEME_KEY) || 'dark';
+            applyTheme(saved);
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.contains('dark');
+            const next = isDark ? 'light' : 'dark';
+            applyTheme(next);
+            localStorage.setItem(THEME_KEY, next);
+            showToast(next === 'dark' ? 'AMOLED ダークモードに切替' : '車内高コントラスト（ライト）に切替');
+        }
+
+        function applyTheme(mode) {
+            const html = document.documentElement;
+            const metaTheme = document.getElementById('meta-theme-color');
+            if (mode === 'dark') {
+                html.classList.add('dark');
+                metaTheme.setAttribute('content', '#000000');
+            } else {
+                html.classList.remove('dark');
+                metaTheme.setAttribute('content', '#ffffff');
+            }
+        }
+
+        // =====================================================
+        // 3. ユーティリティ
+        // =====================================================
+        function formatDateISO(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function formatJapaneseDate(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const date = new Date(y, m - 1, d);
+            const days = ['日', '月', '火', '水', '木', '金', '土'];
+            return `${m}月${d}日(${days[date.getDay()]})`;
+        }
+
+        function timeToMinutes(t) {
+            if (!t) return 0;
+            const [h, m] = t.split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        function minutesToTime(mins) {
+            const clamped = Math.max(0, Math.min(23 * 60 + 59, mins));
+            return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+        }
+
+        function calcDurationMinutes(s, e) {
+            const diff = timeToMinutes(e) - timeToMinutes(s);
+            return diff > 0 ? diff : 0;
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function getLessonColors(type) {
+            switch (type) {
+                case '技能（第1段階）': return { card: 'bg-emerald-500/15 border-emerald-500 text-emerald-950 dark:text-emerald-100', badge: 'bg-emerald-600 text-white' };
+                case '技能（第2段階）': return { card: 'bg-teal-500/15 border-teal-500 text-teal-950 dark:text-teal-100', badge: 'bg-teal-600 text-white' };
+                case '学科': return { card: 'bg-sky-500/15 border-sky-500 text-sky-950 dark:text-sky-100', badge: 'bg-sky-600 text-white' };
+                case 'みきわめ': return { card: 'bg-orange-500/15 border-orange-500 text-orange-950 dark:text-orange-100', badge: 'bg-orange-600 text-white' };
+                case '修了検定':
+                case '卒業検定': return { card: 'bg-amber-500/15 border-amber-500 text-amber-950 dark:text-amber-100', badge: 'bg-amber-600 text-white' };
+                case '高速教習': return { card: 'bg-purple-500/15 border-purple-500 text-purple-950 dark:text-purple-100', badge: 'bg-purple-600 text-white' };
+                default: return { card: 'bg-slate-500/15 border-slate-500 text-slate-900 dark:text-slate-100', badge: 'bg-slate-600 text-white' };
+            }
+        }
+
+        function getStageBadgeClass(stage) {
+            switch (stage) {
+                case '第1段階': return 'bg-sky-500/15 text-sky-700 dark:text-sky-300';
+                case '仮免前': return 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300';
+                case '第2段階': return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+                case '検定前': return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+                case '卒業済': return 'bg-purple-500/15 text-purple-700 dark:text-purple-300';
+                default: return 'bg-slate-500/15 text-slate-700 dark:text-slate-300';
+            }
+        }
+
+        function showToast(msg, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const bg = type === 'error' ? 'bg-rose-600' : 'bg-zinc-900 dark:bg-zinc-800 border border-zinc-700';
+            el.className = `${bg} text-white px-4 py-2.5 rounded-2xl shadow-xl text-xs font-extrabold transition-all duration-200 opacity-0 -translate-y-2`;
+            el.textContent = msg;
+            container.appendChild(el);
+            requestAnimationFrame(() => el.classList.remove('opacity-0', '-translate-y-2'));
+            setTimeout(() => {
+                el.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => el.remove(), 220);
+            }, 2600);
+        }
+
+        function updateCounters() {
+            const count = appData.students.length;
+            document.getElementById('nav-student-badge').textContent = count;
+            document.getElementById('header-subtitle').textContent = `生徒${count}名・段階自動連動`;
+            const allPill = document.querySelector('.stage-pill[data-stage="ALL"]');
+            if (allPill) allPill.textContent = `すべて (${count})`;
+        }
+
+        // =====================================================
+        // 4. ボトムナビゲーション切替
+        // =====================================================
+        function switchTab(tab) {
+            document.querySelectorAll('.app-view').forEach(v => v.classList.add('hidden'));
+            document.getElementById(`view-${tab}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                b.classList.remove('text-emerald-600', 'dark:text-emerald-400', 'font-extrabold');
+                b.classList.add('text-slate-500', 'dark:text-slate-400', 'font-medium');
+            });
+            const active = document.getElementById(`nav-btn-${tab}`);
+            active.classList.add('text-emerald-600', 'dark:text-emerald-400', 'font-extrabold');
+            active.classList.remove('text-slate-500', 'dark:text-slate-400', 'font-medium');
+
+            const fab = document.getElementById('fab-add-lesson');
+            if (tab === 'week' || tab === 'students') {
+                fab.classList.remove('hidden');
+            } else {
+                fab.classList.add('hidden');
+            }
+
+            if (tab === 'week') renderWeekTimetable();
+            if (tab === 'students') renderStudentCards();
+            if (tab === 'history') renderHistoryCards();
+        }
+
+        // =====================================================
+        // 5. 週間タイムテーブル描画（縦軸=日付・曜日 / 横軸=時間）
+        // =====================================================
+        const START_HOUR = 8;
+        const END_HOUR = 21; // 13時間
+
+        function getHourWidth() {
+            return isWideZoom ? 132 : 92;
+        }
+
+        function toggleTimelineZoom() {
+            isWideZoom = !isWideZoom;
+            document.documentElement.style.setProperty('--hour-width', `${getHourWidth()}px`);
+            document.getElementById('zoom-label').textContent = isWideZoom ? '表示: ワイド' : '表示: 標準';
+            renderWeekTimetable();
+        }
+
+        function scrollToNowHour() {
+            const container = document.getElementById('timetable-scroll-container');
+            const now = new Date();
+            const mins = Math.max(0, (now.getHours() * 60 + now.getMinutes()) - START_HOUR * 60 - 60);
+            const leftPx = (mins / 60) * getHourWidth();
+            container.scrollTo({ left: leftPx, behavior: 'smooth' });
+        }
+
+        function changeWeek(deltaDays) {
+            currentWeekStart.setDate(currentWeekStart.getDate() + deltaDays);
+            renderWeekTimetable();
+        }
+
+        function goToCurrentWeek() {
+            currentWeekStart = getMonday(new Date());
+            renderWeekTimetable();
+            scrollToNowHour();
+        }
+
+        function jumpToDateWeek(dateStr) {
+            if (!dateStr) return;
+            const [y, m, d] = dateStr.split('-').map(Number);
+            currentWeekStart = getMonday(new Date(y, m - 1, d));
+            renderWeekTimetable();
+        }
+
+        function renderWeekTimetable() {
+            const hourW = getHourWidth();
+            const totalHours = END_HOUR - START_HOUR;
+            const timelineW = totalHours * hourW;
+            document.getElementById('timetable-canvas').style.width = `${64 + timelineW}px`;
+
+            const weekDates = [];
+            for (let i = 0; i < 7; i++) {
+                const d = new Date(currentWeekStart);
+                d.setDate(d.getDate() + i);
+                weekDates.push(d);
+            }
+
+            const f = weekDates[0];
+            const l = weekDates[6];
+            document.getElementById('week-range-short').textContent = `${f.getMonth() + 1}/${f.getDate()}〜${l.getMonth() + 1}/${l.getDate()}`;
+            document.getElementById('week-jump-picker').value = formatDateISO(f);
+
+            // 横軸ヘッダー
+            const header = document.getElementById('horizontal-time-header');
+            header.style.width = `${timelineW}px`;
+            header.innerHTML = '';
+            for (let h = START_HOUR; h < END_HOUR; h++) {
+                const cell = document.createElement('div');
+                cell.style.width = `${hourW}px`;
+                cell.className = 'flex-shrink-0 py-2 px-1.5 border-r border-slate-800 text-[11px] font-extrabold text-slate-200 flex items-center justify-between';
+                cell.innerHTML = `<span>${String(h).padStart(2, '0')}:00</span><span class="text-[9px] text-slate-500">:30</span>`;
+                header.appendChild(cell);
+            }
+
+            const now = new Date();
+            const todayISO = formatDateISO(now);
+            const nowMins = now.getHours() * 60 + now.getMinutes();
+            const baseMins = START_HOUR * 60;
+            const maxMins = END_HOUR * 60;
+            const showNow = nowMins >= baseMins && nowMins <= maxMins;
+            const nowLeft = ((nowMins - baseMins) / 60) * hourW;
+
+            const container = document.getElementById('week-rows-container');
+            container.innerHTML = '';
+            const daysOfWeek = ['日', '月', '火', '水', '木', '金', '土'];
+
+            let weekLessons = 0;
+            let weekMins = 0;
+
+            weekDates.forEach(d => {
+                const iso = formatDateISO(d);
+                const dow = d.getDay();
+                const isToday = iso === todayISO;
+
+                const dayLessons = appData.lessons
+                    .filter(ls => ls.date === iso)
+                    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+                weekLessons += dayLessons.length;
+                weekMins += dayLessons.reduce((sum, ls) => sum + calcDurationMinutes(ls.startTime, ls.endTime), 0);
+
+                // 重複レーン割り当て
+                const lanesEnd = [];
+                const placed = dayLessons.map(ls => {
+                    const s = timeToMinutes(ls.startTime);
+                    const e = Math.max(s + 25, timeToMinutes(ls.endTime));
+                    let lane = lanesEnd.findIndex(endM => endM <= s);
+                    if (lane === -1) {
+                        lane = lanesEnd.length;
+                        lanesEnd.push(e);
+                    } else {
+                        lanesEnd[lane] = e;
+                    }
+                    return { lesson: ls, lane };
+                });
+
+                const laneCount = Math.max(1, lanesEnd.length);
+                const rowH = Math.max(74, laneCount * 66 + 8);
+
+                const row = document.createElement('div');
+                row.style.height = `${rowH}px`;
+                row.className = `flex relative ${isToday ? 'bg-emerald-500/5' : ''}`;
+
+                // 左端固定 日付・曜日列 (64px)
+                let dateColor = 'text-slate-800 dark:text-slate-100';
+                if (dow === 0) dateColor = 'text-rose-500';
+                if (dow === 6) dateColor = 'text-sky-500';
+
+                const leftCol = document.createElement('div');
+                leftCol.className = `w-[64px] flex-shrink-0 sticky left-0 z-20 border-r border-slate-200 dark:border-amoled-border px-1 py-1.5 flex flex-col items-center justify-center text-center ${isToday ? 'bg-emerald-50 dark:bg-emerald-950/80' : 'bg-slate-50 dark:bg-amoled-card'}`;
+                leftCol.innerHTML = `
+                    <span class="text-xs font-extrabold leading-tight ${dateColor}">${d.getMonth() + 1}/${d.getDate()}</span>
+                    <span class="text-[11px] font-bold ${dateColor}">(${daysOfWeek[dow]})</span>
+                    ${isToday ? '<span class="mt-0.5 text-[9px] font-extrabold bg-emerald-600 text-white px-1.5 rounded-full">今日</span>' : `<span class="mt-0.5 text-[9px] text-slate-400 font-bold">${dayLessons.length}コマ</span>`}
+                `;
+                row.appendChild(leftCol);
+
+                // 右側タイムライン領域
+                const timeline = document.createElement('div');
+                timeline.style.width = `${timelineW}px`;
+                timeline.className = 'relative h-full timeline-grid-light timeline-grid-dark flex';
+
+                for (let h = START_HOUR; h < END_HOUR; h++) {
+                    const slot = document.createElement('div');
+                    slot.style.width = `${hourW}px`;
+                    slot.className = 'h-full flex-shrink-0 active:bg-emerald-500/15 cursor-pointer';
+                    slot.onclick = () => {
+                        openLessonSheet(null, iso, `${String(h).padStart(2, '0')}:00`, `${String(h).padStart(2, '0')}:50`);
+                    };
+                    timeline.appendChild(slot);
+                }
+
+                if (isToday && showNow) {
+                    const nowLine = document.createElement('div');
+                    nowLine.style.left = `${nowLeft}px`;
+                    nowLine.className = 'absolute top-0 bottom-0 w-0.5 bg-rose-500 z-20 pointer-events-none';
+                    nowLine.innerHTML = '<div class="w-2 h-2 rounded-full bg-rose-500 -ml-[3px]"></div>';
+                    timeline.appendChild(nowLine);
+                }
+
+                placed.forEach(({ lesson: ls, lane }) => {
+                    const s = Math.max(baseMins, timeToMinutes(ls.startTime));
+                    const e = Math.min(maxMins, Math.max(s + 25, timeToMinutes(ls.endTime)));
+                    const leftPx = ((s - baseMins) / 60) * hourW;
+                    const widthPx = Math.max(58, ((e - s) / 60) * hourW - 2);
+                    const laneH = (rowH - 8) / laneCount;
+                    const topPx = 4 + lane * laneH;
+                    const heightPx = Math.max(56, laneH - 4);
+
+                    const colors = getLessonColors(ls.type);
+                    const block = document.createElement('div');
+                    block.style.left = `${leftPx + 1}px`;
+                    block.style.width = `${widthPx}px`;
+                    block.style.top = `${topPx}px`;
+                    block.style.height = `${heightPx}px`;
+                    block.className = `absolute z-10 rounded-xl border-l-[3px] ${colors.card} px-1.5 py-1 shadow-xs active:scale-95 transition flex flex-col justify-between overflow-hidden cursor-pointer`;
+                    block.onclick = (ev) => {
+                        ev.stopPropagation();
+                        openLessonSheet(ls.id);
+                    };
+
+                    block.innerHTML = `
+                        <div class="flex items-center justify-between gap-1 leading-none">
+                            <span class="text-[9px] font-bold opacity-80 tracking-tighter">${ls.startTime}</span>
+                            <span class="text-[8px] font-extrabold px-1 py-0.5 rounded ${colors.badge} truncate">${escapeHtml(ls.type.replace('技能（', '').replace('）', ''))}</span>
+                        </div>
+                        <div class="text-[11px] font-extrabold truncate leading-tight">
+                            ${escapeHtml(ls.studentName)}
+                        </div>
+                        <div class="text-[9px] opacity-80 truncate leading-none">
+                            ${escapeHtml(ls.topic || '')}
+                        </div>
+                    `;
+                    timeline.appendChild(block);
+                });
+
+                row.appendChild(timeline);
+                container.appendChild(row);
+            });
+
+            document.getElementById('week-summary-badge').textContent = `${weekLessons}コマ (${(weekMins / 60).toFixed(1)}h)`;
+        }
+
+        // =====================================================
+        // 6. 教習予定 登録・編集ボトムシート & 段階自動連動
+        // =====================================================
+        function openLessonSheet(lessonId = null, defaultDate = null, defaultStart = null, defaultEnd = null, preselectStudentId = null) {
+            const form = document.getElementById('lesson-form');
+            form.reset();
+            document.getElementById('conflict-warning').classList.add('hidden');
+            document.getElementById('selected-student-memo-preview').classList.add('hidden');
+            document.getElementById('modal-student-filter').value = '';
+            document.getElementById('sync-student-stage-checkbox').checked = true;
+
+            renderLessonPeriodButtons();
+            renderLessonTopicChips();
+            populateModalStudentSelect();
+
+            const delBtn = document.getElementById('btn-delete-lesson');
+
+            if (lessonId) {
+                const ls = appData.lessons.find(l => l.id === lessonId);
+                if (!ls) return;
+                document.getElementById('lesson-sheet-title').textContent = '教習予定の編集';
+                document.getElementById('lesson-id').value = ls.id;
+                document.getElementById('lesson-date').value = ls.date;
+                document.getElementById('lesson-type').value = ls.type;
+                document.getElementById('lesson-start').value = ls.startTime;
+                document.getElementById('lesson-end').value = ls.endTime;
+                document.getElementById('lesson-student-select').value = ls.studentId || '';
+                document.getElementById('lesson-student-number').value = ls.studentNumber || '';
+                document.getElementById('lesson-student-name').value = ls.studentName || '';
+                document.getElementById('lesson-topic').value = ls.topic || '';
+                document.getElementById('lesson-notes').value = ls.notes || '';
+                delBtn.classList.remove('hidden');
+
+                const st = findStudentByLesson(ls.studentId, ls.studentNumber);
+                if (st) {
+                    document.getElementById('lesson-target-stage').value = st.stage;
+                    showSelectedStudentMemo(st.id);
+                } else {
+                    suggestStageFromLessonType(ls.type);
+                }
+            } else {
+                document.getElementById('lesson-sheet-title').textContent = '教習予定の登録';
+                document.getElementById('lesson-id').value = '';
+                document.getElementById('lesson-date').value = defaultDate || formatDateISO(new Date());
+                document.getElementById('lesson-type').value = '技能（第1段階）';
+                document.getElementById('lesson-target-stage').value = '第1段階';
+                const p0 = appData.periods[0] || { start: '08:40', end: '09:30' };
+                document.getElementById('lesson-start').value = defaultStart || p0.start;
+                document.getElementById('lesson-end').value = defaultEnd || p0.end;
+                delBtn.classList.add('hidden');
+
+                if (preselectStudentId) {
+                    document.getElementById('lesson-student-select').value = preselectStudentId;
+                    onSelectStudentFromMaster();
+                }
+            }
+
+            checkTimeConflict();
+            document.getElementById('lesson-sheet').classList.remove('sheet-hidden');
+        }
+
+        function closeLessonSheet() {
+            document.getElementById('lesson-sheet').classList.add('sheet-hidden');
+        }
+
+        function findStudentByLesson(studentId, studentNumber) {
+            if (studentId) {
+                const s = appData.students.find(x => x.id === studentId);
+                if (s) return s;
+            }
+            if (studentNumber) {
+                const s = appData.students.find(x => x.number === studentNumber);
+                if (s) return s;
+            }
+            return null;
+        }
+
+        function renderLessonPeriodButtons() {
+            const container = document.getElementById('lesson-period-presets');
+            container.innerHTML = '';
+            appData.periods.forEach(p => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.onclick = () => {
+                    document.getElementById('lesson-start').value = p.start;
+                    document.getElementById('lesson-end').value = p.end;
+                    checkTimeConflict();
+                };
+                btn.className = 'flex-shrink-0 px-3 py-2 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border active:border-emerald-500 text-left';
+                btn.innerHTML = `
+                    <div class="text-xs font-extrabold">${escapeHtml(p.label)}</div>
+                    <div class="text-[10px] text-slate-500 font-mono">${p.start}-${p.end}</div>
+                `;
+                container.appendChild(btn);
+            });
+        }
+
+        function renderLessonTopicChips() {
+            const container = document.getElementById('lesson-topic-chips');
+            container.innerHTML = '';
+            appData.topicTemplates.forEach(t => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.onclick = () => {
+                    const input = document.getElementById('lesson-topic');
+                    const cur = input.value.trim();
+                    if (!cur) input.value = t.label;
+                    else if (!cur.includes(t.label)) input.value = `${cur} / ${t.label}`;
+
+                    if (t.lessonType) document.getElementById('lesson-type').value = t.lessonType;
+                    if (t.stage) document.getElementById('lesson-target-stage').value = t.stage;
+                };
+                btn.className = 'px-2.5 py-1.5 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border text-xs font-bold flex items-center gap-1 active:scale-95 transition';
+                btn.innerHTML = `
+                    <span>${escapeHtml(t.label)}</span>
+                    ${t.stage ? `<span class="text-[9px] px-1.5 py-0.5 rounded-md ${getStageBadgeClass(t.stage)}">${escapeHtml(t.stage)}</span>` : ''}
+                `;
+                container.appendChild(btn);
+            });
+        }
+
+        function onLessonTypeChanged() {
+            suggestStageFromLessonType(document.getElementById('lesson-type').value);
+        }
+
+        function suggestStageFromLessonType(type) {
+            const sel = document.getElementById('lesson-target-stage');
+            if (type === '技能（第1段階）') sel.value = '第1段階';
+            else if (type === '技能（第2段階）' || type === '高速教習') sel.value = '第2段階';
+            else if (type === '修了検定') sel.value = '仮免前';
+            else if (type === 'みきわめ') sel.value = (sel.value === '第1段階') ? '仮免前' : '検定前';
+            else if (type === '卒業検定') sel.value = '卒業済';
+        }
+
+        function populateModalStudentSelect(q = '') {
+            const sel = document.getElementById('lesson-student-select');
+            const cur = sel.value;
+            sel.innerHTML = `<option value="">-- 教習生を選択（${appData.students.length}名） --</option>`;
+            const query = q.trim().toLowerCase();
+
+            appData.students
+                .filter(s => !query || s.number.toLowerCase().includes(query) || s.name.toLowerCase().includes(query) || (s.kana && s.kana.toLowerCase().includes(query)))
+                .sort((a, b) => a.number.localeCompare(b.number))
+                .forEach(s => {
+                    const opt = document.createElement('option');
+                    opt.value = s.id;
+                    opt.textContent = `[${s.number}] ${s.name} (${s.license} / ${s.stage})`;
+                    sel.appendChild(opt);
+                });
+            if (cur) sel.value = cur;
+        }
+
+        function filterModalStudentSelect() {
+            populateModalStudentSelect(document.getElementById('modal-student-filter').value);
+        }
+
+        function onSelectStudentFromMaster() {
+            const stId = document.getElementById('lesson-student-select').value;
+            const preview = document.getElementById('selected-student-memo-preview');
+            if (!stId) {
+                preview.classList.add('hidden');
+                return;
+            }
+            const st = appData.students.find(s => s.id === stId);
+            if (st) {
+                document.getElementById('lesson-student-number').value = st.number;
+                document.getElementById('lesson-student-name').value = st.name;
+                document.getElementById('lesson-target-stage').value = st.stage;
+                if (!document.getElementById('lesson-id').value) {
+                    if (st.stage === '第1段階') document.getElementById('lesson-type').value = '技能（第1段階）';
+                    else if (st.stage === '仮免前') document.getElementById('lesson-type').value = '修了検定';
+                    else if (st.stage === '第2段階') document.getElementById('lesson-type').value = '技能（第2段階）';
+                    else if (st.stage === '検定前') document.getElementById('lesson-type').value = 'みきわめ';
+                }
+                showSelectedStudentMemo(st.id);
+            }
+        }
+
+        function showSelectedStudentMemo(stId) {
+            const st = appData.students.find(s => s.id === stId);
+            const preview = document.getElementById('selected-student-memo-preview');
+            if (st && st.memo) {
+                document.getElementById('selected-student-memo-text').textContent = st.memo;
+                preview.classList.remove('hidden');
+            } else {
+                preview.classList.add('hidden');
+            }
+        }
+
+        function checkTimeConflict() {
+            const id = document.getElementById('lesson-id').value;
+            const date = document.getElementById('lesson-date').value;
+            const start = document.getElementById('lesson-start').value;
+            const end = document.getElementById('lesson-end').value;
+            const warn = document.getElementById('conflict-warning');
+
+            if (!date || !start || !end) {
+                warn.classList.add('hidden');
+                return;
+            }
+
+            const conflicts = appData.lessons.filter(l => l.id !== id && l.date === date && start < l.endTime && end > l.startTime);
+            if (conflicts.length > 0) {
+                document.getElementById('conflict-warning-text').textContent = conflicts.map(c => `${c.startTime}〜${c.endTime} ${c.studentName}`).join(' / ');
+                warn.classList.remove('hidden');
+            } else {
+                warn.classList.add('hidden');
+            }
+        }
+
+        function saveLesson(e) {
+            e.preventDefault();
+            const id = document.getElementById('lesson-id').value;
+            const date = document.getElementById('lesson-date').value;
+            const startTime = document.getElementById('lesson-start').value;
+            const endTime = document.getElementById('lesson-end').value;
+
+            if (startTime >= endTime) {
+                showToast('終了時刻は開始時刻より後にしてください', 'error');
+                return;
+            }
+
+            const selId = document.getElementById('lesson-student-select').value;
+            const stNum = document.getElementById('lesson-student-number').value.trim();
+            const stName = document.getElementById('lesson-student-name').value.trim();
+
+            // 教習生マスタの段階自動更新
+            let stageNotice = '';
+            const syncChecked = document.getElementById('sync-student-stage-checkbox').checked;
+            const targetStage = document.getElementById('lesson-target-stage').value;
+            const matched = findStudentByLesson(selId, stNum);
+
+            if (syncChecked && matched && targetStage && matched.stage !== targetStage) {
+                matched.stage = targetStage;
+                stageNotice = `（${matched.name} → ${targetStage}へ更新）`;
+            }
+
+            const obj = {
+                id: id || 'ls-' + Date.now(),
+                date,
+                startTime,
+                endTime,
+                type: document.getElementById('lesson-type').value,
+                studentId: matched ? matched.id : selId,
+                studentNumber: stNum,
+                studentName: stName,
+                topic: document.getElementById('lesson-topic').value.trim(),
+                notes: document.getElementById('lesson-notes').value.trim()
+            };
+
+            if (id) {
+                const idx = appData.lessons.findIndex(l => l.id === id);
+                if (idx !== -1) appData.lessons[idx] = obj;
+                showToast(`予定を更新しました${stageNotice}`);
+            } else {
+                appData.lessons.push(obj);
+                showToast(`予定を登録しました${stageNotice}`);
+            }
+
+            const [y, m, d] = date.split('-').map(Number);
+            currentWeekStart = getMonday(new Date(y, m - 1, d));
+
+            saveData();
+            closeLessonSheet();
+            renderWeekTimetable();
+            renderStudentCards();
+            renderHistoryCards();
+        }
+
+        function deleteCurrentLesson() {
+            const id = document.getElementById('lesson-id').value;
+            if (!id) return;
+            openConfirmSheet('教習予定の削除', 'この教習予定を削除してもよろしいですか？', () => {
+                appData.lessons = appData.lessons.filter(l => l.id !== id);
+                saveData();
+                closeLessonSheet();
+                renderWeekTimetable();
+                showToast('予定を削除しました');
+            });
+        }
+
+        // =====================================================
+        // 7. 教習生マスタ管理（モバイルカード＆ボトムシート）
+        // =====================================================
+        function setStudentStageFilter(stage) {
+            currentStageFilter = stage;
+            document.querySelectorAll('.stage-pill').forEach(btn => {
+                if (btn.dataset.stage === stage) {
+                    btn.classList.add('bg-emerald-600', 'text-white');
+                    btn.classList.remove('bg-slate-100', 'dark:bg-amoled-elevated', 'text-slate-700', 'dark:text-slate-300');
+                } else {
+                    btn.classList.remove('bg-emerald-600', 'text-white');
+                    btn.classList.add('bg-slate-100', 'dark:bg-amoled-elevated', 'text-slate-700', 'dark:text-slate-300');
+                }
+            });
+            renderStudentCards();
+        }
+
+        function renderStudentCards() {
+            const list = document.getElementById('student-cards-list');
+            const query = document.getElementById('student-search-input').value.trim().toLowerCase();
+
+            const filtered = appData.students
+                .filter(s => {
+                    const matchStage = currentStageFilter === 'ALL' || s.stage === currentStageFilter;
+                    const matchQ = !query ||
+                        s.number.toLowerCase().includes(query) ||
+                        s.name.toLowerCase().includes(query) ||
+                        (s.kana && s.kana.toLowerCase().includes(query)) ||
+                        (s.memo && s.memo.toLowerCase().includes(query));
+                    return matchStage && matchQ;
+                })
+                .sort((a, b) => a.number.localeCompare(b.number));
+
+            list.innerHTML = '';
+            if (filtered.length === 0) {
+                list.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">該当する教習生が見つかりません</div>`;
+                return;
+            }
+
+            filtered.forEach(st => {
+                const count = appData.lessons.filter(l => l.studentId === st.id || l.studentNumber === st.number).length;
+                const card = document.createElement('div');
+                card.onclick = () => openStudentDetailSheet(st.id);
+                card.className = 'bg-white dark:bg-amoled-card rounded-2xl border border-slate-200 dark:border-amoled-border p-3.5 flex items-center justify-between gap-3 active:scale-[0.99] transition cursor-pointer';
+                card.innerHTML = `
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono text-xs font-extrabold text-emerald-600 dark:text-emerald-400">${escapeHtml(st.number)}</span>
+                            <span class="text-sm font-extrabold truncate">${escapeHtml(st.name)}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-amoled-elevated font-bold">${escapeHtml(st.license)}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(st.memo || '指導メモなし')}</p>
+                    </div>
+                    <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
+                        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${getStageBadgeClass(st.stage)}">${escapeHtml(st.stage)}</span>
+                        <span class="text-[10px] font-bold text-slate-400">担当 ${count}回</span>
+                    </div>
+                `;
+                list.appendChild(card);
+            });
+        }
+
+        function openStudentDetailSheet(studentId) {
+            const st = appData.students.find(s => s.id === studentId);
+            if (!st) return;
+
+            document.getElementById('detail-student-number').textContent = st.number;
+            document.getElementById('detail-student-name').textContent = `${st.name}（${st.kana || ''}）`;
+            document.getElementById('detail-student-license').textContent = st.license;
+            const stageEl = document.getElementById('detail-student-stage');
+            stageEl.textContent = st.stage;
+            stageEl.className = `px-3 py-1 rounded-xl text-xs font-extrabold ${getStageBadgeClass(st.stage)}`;
+            document.getElementById('detail-student-memo').textContent = st.memo || '記録された指導メモはありません。';
+
+            document.getElementById('btn-detail-book-lesson').onclick = () => {
+                closeStudentDetailSheet();
+                openLessonSheet(null, null, null, null, st.id);
+            };
+            document.getElementById('btn-detail-edit-student').onclick = () => {
+                closeStudentDetailSheet();
+                openStudentFormSheet(st.id);
+            };
+
+            const histContainer = document.getElementById('detail-student-history-list');
+            const history = appData.lessons
+                .filter(l => l.studentId === st.id || l.studentNumber === st.number)
+                .sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime));
+
+            histContainer.innerHTML = '';
+            if (history.length === 0) {
+                histContainer.innerHTML = `<div class="p-4 text-center text-xs text-slate-400 bg-slate-50 dark:bg-amoled-elevated rounded-2xl">まだ教習履歴がありません</div>`;
+            } else {
+                history.forEach(ls => {
+                    const colors = getLessonColors(ls.type);
+                    const item = document.createElement('div');
+                    item.className = `p-3 rounded-2xl border-l-4 ${colors.card} space-y-1`;
+                    item.innerHTML = `
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold">${formatJapaneseDate(ls.date)} ${ls.startTime}〜${ls.endTime}</span>
+                            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded ${colors.badge}">${escapeHtml(ls.type)}</span>
+                        </div>
+                        <div class="text-xs font-bold">${escapeHtml(ls.topic || '')}</div>
+                        ${ls.notes ? `<div class="text-[11px] opacity-80">${escapeHtml(ls.notes)}</div>` : ''}
+                    `;
+                    histContainer.appendChild(item);
+                });
+            }
+
+            document.getElementById('student-detail-sheet').classList.remove('sheet-hidden');
+        }
+
+        function closeStudentDetailSheet() {
+            document.getElementById('student-detail-sheet').classList.add('sheet-hidden');
+        }
+
+        function openStudentFormSheet(studentId = null) {
+            const form = document.getElementById('student-form');
+            form.reset();
+            const delBtn = document.getElementById('btn-delete-student');
+
+            if (studentId) {
+                const st = appData.students.find(s => s.id === studentId);
+                if (!st) return;
+                document.getElementById('student-form-title').textContent = '教習生情報の編集';
+                document.getElementById('student-id').value = st.id;
+                document.getElementById('student-number').value = st.number;
+                document.getElementById('student-license').value = st.license;
+                document.getElementById('student-name').value = st.name;
+                document.getElementById('student-kana').value = st.kana || '';
+                document.getElementById('student-stage').value = st.stage;
+                document.getElementById('student-memo').value = st.memo || '';
+                delBtn.classList.remove('hidden');
+            } else {
+                document.getElementById('student-form-title').textContent = '新規教習生の登録';
+                document.getElementById('student-id').value = '';
+                document.getElementById('student-number').value = `26-${String(appData.students.length + 1).padStart(3, '0')}`;
+                delBtn.classList.add('hidden');
+            }
+            document.getElementById('student-form-sheet').classList.remove('sheet-hidden');
+        }
+
+        function closeStudentFormSheet() {
+            document.getElementById('student-form-sheet').classList.add('sheet-hidden');
+        }
+
+        function saveStudent(e) {
+            e.preventDefault();
+            const id = document.getElementById('student-id').value;
+            const obj = {
+                id: id || 'st-' + Date.now(),
+                number: document.getElementById('student-number').value.trim(),
+                license: document.getElementById('student-license').value,
+                name: document.getElementById('student-name').value.trim(),
+                kana: document.getElementById('student-kana').value.trim(),
+                stage: document.getElementById('student-stage').value,
+                memo: document.getElementById('student-memo').value.trim()
+            };
+
+            if (id) {
+                const idx = appData.students.findIndex(s => s.id === id);
+                if (idx !== -1) appData.students[idx] = obj;
+                showToast('教習生情報を更新しました');
+            } else {
+                appData.students.push(obj);
+                showToast('新規教習生を登録しました');
+            }
+
+            saveData();
+            closeStudentFormSheet();
+            renderStudentCards();
+        }
+
+        function deleteCurrentStudent() {
+            const id = document.getElementById('student-id').value;
+            if (!id) return;
+            openConfirmSheet('教習生の削除', 'この教習生をマスタから削除しますか？', () => {
+                appData.students = appData.students.filter(s => s.id !== id);
+                saveData();
+                closeStudentFormSheet();
+                renderStudentCards();
+                showToast('教習生を削除しました');
+            });
+        }
+
+        // =====================================================
+        // 8. 時限時刻セット＆教習内容クイック入力 編集シート
+        // =====================================================
+        let tempPeriods = [];
+        let tempTopics = [];
+
+        function openPeriodSettingsSheet() {
+            tempPeriods = JSON.parse(JSON.stringify(appData.periods));
+            renderPeriodSettingsList();
+            document.getElementById('period-settings-sheet').classList.remove('sheet-hidden');
+        }
+        function closePeriodSettingsSheet() {
+            document.getElementById('period-settings-sheet').classList.add('sheet-hidden');
+        }
+        function renderPeriodSettingsList() {
+            const list = document.getElementById('period-settings-list');
+            list.innerHTML = '';
+            tempPeriods.forEach((p, i) => {
+                const row = document.createElement('div');
+                row.className = 'p-2.5 rounded-2xl bg-slate-50 dark:bg-amoled-elevated flex items-center gap-2';
+                row.innerHTML = `
+                    <input type="text" value="${escapeHtml(p.label)}" onchange="tempPeriods[${i}].label=this.value" class="w-16 px-2 py-1.5 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-extrabold text-center">
+                    <input type="time" value="${p.start}" onchange="tempPeriods[${i}].start=this.value" class="flex-1 px-2 py-1.5 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-bold">
+                    <span class="text-xs text-slate-400">〜</span>
+                    <input type="time" value="${p.end}" onchange="tempPeriods[${i}].end=this.value" class="flex-1 px-2 py-1.5 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-bold">
+                    <button type="button" onclick="tempPeriods.splice(${i},1); renderPeriodSettingsList();" class="p-2 text-rose-500">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                `;
+                list.appendChild(row);
+            });
+            if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+        }
+        function addPeriodPresetRow() {
+            const last = tempPeriods[tempPeriods.length - 1];
+            const s = last ? minutesToTime(timeToMinutes(last.end) + 10) : '19:30';
+            const e = last ? minutesToTime(timeToMinutes(last.end) + 60) : '20:20';
+            tempPeriods.push({ id: 'p-' + Date.now(), label: `${tempPeriods.length + 1}限`, start: s, end: e });
+            renderPeriodSettingsList();
+        }
+        function resetDefaultPeriods() {
+            tempPeriods = JSON.parse(JSON.stringify(DEFAULT_PERIODS));
+            renderPeriodSettingsList();
+        }
+        function savePeriodSettings() {
+            appData.periods = JSON.parse(JSON.stringify(tempPeriods));
+            saveData();
+            renderLessonPeriodButtons();
+            closePeriodSettingsSheet();
+            showToast('時限時刻セットを保存しました');
+        }
+
+        function openTopicSettingsSheet() {
+            tempTopics = JSON.parse(JSON.stringify(appData.topicTemplates));
+            renderTopicSettingsList();
+            document.getElementById('topic-settings-sheet').classList.remove('sheet-hidden');
+        }
+        function closeTopicSettingsSheet() {
+            document.getElementById('topic-settings-sheet').classList.add('sheet-hidden');
+        }
+        function renderTopicSettingsList() {
+            const list = document.getElementById('topic-settings-list');
+            list.innerHTML = '';
+            const types = ['技能（第1段階）', '技能（第2段階）', '学科', 'みきわめ', '修了検定', '卒業検定', '高速教習', 'その他'];
+            const stages = ['第1段階', '仮免前', '第2段階', '検定前', '卒業済', 'ペーパードライバー'];
+
+            tempTopics.forEach((t, i) => {
+                const row = document.createElement('div');
+                row.className = 'p-3 rounded-2xl bg-slate-50 dark:bg-amoled-elevated space-y-2';
+                row.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <input type="text" value="${escapeHtml(t.label)}" onchange="tempTopics[${i}].label=this.value" placeholder="項目名" class="flex-grow px-3 py-1.5 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border font-bold">
+                        <button type="button" onclick="tempTopics.splice(${i},1); renderTopicSettingsList();" class="p-2 text-rose-500">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <select onchange="tempTopics[${i}].lessonType=this.value" class="px-2.5 py-1.5 rounded-xl bg-white dark:bg-amoled-card border border-slate-200 dark:border-amoled-border text-xs font-bold">
+                            ${types.map(tp => `<option value="${tp}" ${t.lessonType === tp ? 'selected' : ''}>${tp}</option>`).join('')}
+                        </select>
+                        <select onchange="tempTopics[${i}].stage=this.value" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-extrabold">
+                            ${stages.map(st => `<option value="${st}" ${t.stage === st ? 'selected' : ''}>連動: ${st}</option>`).join('')}
+                        </select>
+                    </div>
+                `;
+                list.appendChild(row);
+            });
+            if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+        }
+        function addTopicTemplateRow() {
+            tempTopics.push({ id: 't-' + Date.now(), label: '新規教習項目', lessonType: '技能（第1段階）', stage: '第1段階' });
+            renderTopicSettingsList();
+        }
+        function resetDefaultTopics() {
+            tempTopics = JSON.parse(JSON.stringify(DEFAULT_TOPICS));
+            renderTopicSettingsList();
+        }
+        function saveTopicSettings() {
+            appData.topicTemplates = JSON.parse(JSON.stringify(tempTopics));
+            saveData();
+            renderLessonTopicChips();
+            closeTopicSettingsSheet();
+            showToast('教習内容テンプレートを保存しました');
+        }
+
+        // =====================================================
+        // 9. 履歴・集計 & CSV / JSON バックアップ
+        // =====================================================
+        function getFilteredHistory() {
+            const from = document.getElementById('hist-filter-from').value;
+            const to = document.getElementById('hist-filter-to').value;
+            const kw = document.getElementById('hist-filter-keyword').value.trim().toLowerCase();
+
+            return appData.lessons
+                .filter(l => {
+                    if (from && l.date < from) return false;
+                    if (to && l.date > to) return false;
+                    if (kw) {
+                        const hit = (l.studentName && l.studentName.toLowerCase().includes(kw)) ||
+                                    (l.studentNumber && l.studentNumber.toLowerCase().includes(kw)) ||
+                                    (l.topic && l.topic.toLowerCase().includes(kw));
+                        if (!hit) return false;
+                    }
+                    return true;
+                })
+                .sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime));
+        }
+
+        function renderHistoryCards() {
+            const list = getFilteredHistory();
+            const container = document.getElementById('history-cards-list');
+            container.innerHTML = '';
+
+            let mins = 0, skill = 0, exam = 0;
+            list.forEach(ls => {
+                mins += calcDurationMinutes(ls.startTime, ls.endTime);
+                if (ls.type.startsWith('技能')) skill++;
+                if (ls.type.includes('検定') || ls.type === 'みきわめ') exam++;
+
+                const colors = getLessonColors(ls.type);
+                const card = document.createElement('div');
+                card.onclick = () => openLessonSheet(ls.id);
+                card.className = `bg-white dark:bg-amoled-card rounded-2xl border-l-4 border border-slate-200 dark:border-amoled-border ${colors.card} p-3 space-y-1 cursor-pointer`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold">${formatJapaneseDate(ls.date)} ${ls.startTime}〜${ls.endTime}</span>
+                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded ${colors.badge}">${escapeHtml(ls.type)}</span>
+                    </div>
+                    <div class="text-sm font-extrabold">
+                        ${ls.studentNumber ? `<span class="font-mono text-xs opacity-75 mr-1">[${escapeHtml(ls.studentNumber)}]</span>` : ''}${escapeHtml(ls.studentName)}
+                    </div>
+                    <div class="text-xs font-medium opacity-90">${escapeHtml(ls.topic || '')}</div>
+                `;
+                container.appendChild(card);
+            });
+
+            if (list.length === 0) {
+                container.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">条件に一致する履歴がありません</div>`;
+            }
+
+            document.getElementById('stat-total-count').textContent = `${list.length}コマ`;
+            document.getElementById('stat-total-hours').textContent = `${(mins / 60).toFixed(1)}時間`;
+            document.getElementById('stat-skill-count').textContent = `${skill}コマ`;
+            document.getElementById('stat-exam-count').textContent = `${exam}コマ`;
+        }
+
+        function exportHistoryCSV() {
+            const list = getFilteredHistory();
+            let csv = '\uFEFF日付,開始,終了,種別,教習生番号,氏名,教習内容,指導メモ\n';
+            list.forEach(l => {
+                csv += [
+                    l.date, l.startTime, l.endTime,
+                    `"${l.type}"`, `"${l.studentNumber || ''}"`, `"${l.studentName}"`,
+                    `"${(l.topic || '').replace(/"/g, '""')}"`, `"${(l.notes || '').replace(/"/g, '""')}"`
+                ].join(',') + '\n';
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `教習履歴_${formatDateISO(new Date())}.csv`;
+            a.click();
+            showToast('CSVを保存しました');
+        }
+
+        function exportBackupJSON() {
+            const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `教習スケジュールバックアップ_${formatDateISO(new Date())}.json`;
+            a.click();
+            showToast('JSONバックアップを保存しました');
+        }
+
+        function importBackupJSON(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const data = JSON.parse(ev.target.result);
+                    if (Array.isArray(data.students) && Array.isArray(data.lessons)) {
+                        appData = {
+                            students: data.students,
+                            lessons: data.lessons,
+                            periods: data.periods?.length ? data.periods : JSON.parse(JSON.stringify(DEFAULT_PERIODS)),
+                            topicTemplates: data.topicTemplates?.length ? data.topicTemplates : JSON.parse(JSON.stringify(DEFAULT_TOPICS))
+                        };
+                        saveData();
+                        renderWeekTimetable();
+                        renderStudentCards();
+                        renderHistoryCards();
+                        showToast('バックアップデータを復元しました');
+                    }
+                } catch {
+                    showToast('読み込みに失敗しました', 'error');
+                }
+                e.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function resetToSample50() {
+            generateSample50Data();
+            saveData();
+            renderWeekTimetable();
+            renderStudentCards();
+            renderHistoryCards();
+            showToast('50名サンプルを再生成しました');
+        }
+
+        function clearAllData() {
+            appData.students = [];
+            appData.lessons = [];
+            saveData();
+            renderWeekTimetable();
+            renderStudentCards();
+            renderHistoryCards();
+            showToast('すべてのデータを削除しました');
+        }
+
+        // =====================================================
+        // 10. ガイド・確認シート & 初期化
+        // =====================================================
+        function openInstallGuideSheet() {
+            document.getElementById('install-guide-sheet').classList.remove('sheet-hidden');
+        }
+        function closeInstallGuideSheet() {
+            document.getElementById('install-guide-sheet').classList.add('sheet-hidden');
+        }
+
+        let confirmAction = null;
+        function openConfirmSheet(title, msg, onOk) {
+            document.getElementById('confirm-sheet-title').textContent = title;
+            document.getElementById('confirm-sheet-message').textContent = msg;
+            confirmAction = onOk;
+            document.getElementById('confirm-sheet').classList.remove('sheet-hidden');
+        }
+        function closeConfirmSheet() {
+            document.getElementById('confirm-sheet').classList.add('sheet-hidden');
+            confirmAction = null;
+        }
+        document.getElementById('confirm-sheet-ok').addEventListener('click', () => {
+            if (confirmAction) confirmAction();
+            closeConfirmSheet();
+        });
+
+        window.addEventListener('error', (event) => {
+            console.error('App runtime error:', event.error || event.message);
+            const box = document.getElementById('runtime-diagnostic');
+            if (box) { box.hidden = false; box.textContent = 'アプリの起動エラー: ' + (event.message || '不明なエラー'); }
+        });
+        window.addEventListener('unhandledrejection', (event) => {
+            console.error('App promise error:', event.reason);
+        });
+        window.addEventListener('DOMContentLoaded', () => {
+            const steps = [
+                ['PWA', setupPWA], ['テーマ', initTheme], ['データ読込', loadData],
+                ['カウンター', updateCounters], ['週間予定', renderWeekTimetable]
+            ];
+            for (const [name, fn] of steps) {
+                try { fn(); }
+                catch (err) {
+                    console.error(name + ' initialization failed:', err);
+                    const box = document.getElementById('runtime-diagnostic');
+                    if (box) { box.hidden = false; box.textContent = name + 'の初期化エラー: ' + (err.message || err); }
+                }
+            }
+            try { if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons(); }
+            catch (err) { console.warn('Icon rendering skipped:', err); }
+            setTimeout(() => { try { scrollToNowHour(); } catch (err) { console.warn(err); } }, 150);
+        });
+    </script>
+</body>
+</html>
